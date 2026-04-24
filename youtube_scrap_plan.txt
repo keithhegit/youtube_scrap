@@ -1,0 +1,205 @@
+项目概述
+
+这是一个面向中小 YouTube 创作者挖掘的本地/团队协作工具。核心目标不是找“最大号”，而是找“粉丝体量不大，但单条内容相对表现强、值得合作关注”的创作者，重点覆盖 3k-50k 粉丝区间。
+
+当前项目已经收敛成一个更稳定的 MVP 版本，主流程是：
+
+输入关键词
+搜索最近一段时间内的 YouTube 视频候选
+补全视频与频道指标
+计算固定公式的 pre_score
+基于硬规则生成 shortlist
+在前端查看、筛选、排序、导出结果
+已经从主流程中移除的不稳定模块有：
+
+联系方式抓取
+Comet 总结
+MiniMax 分析
+核心业务目标
+
+当前系统主要解决两个问题：
+
+在指定关键词下，找到最近 N 天内表现优秀的中小博主
+用相对表现而不是绝对播放量来排序和筛选
+产品原则：
+
+不让百万粉大号因为绝对播放量天然排前
+优先发现 3k-50k 粉丝区间的中小创作者
+排名逻辑更看重：
+播粉比
+互动率
+评论率
+相对传播速度
+absolute views 不是主导项
+当前功能范围
+
+当前线上/本地可用功能：
+
+首页
+
+只有标题和搜索框
+输入关键词后直接跑默认参数搜索
+可从首页返回工作台，且保留当前任务数据
+工作台
+
+展示当前任务、阶段、结果数、已入围数、平均 Pre Score
+左侧导航显示本地预估 YouTube API 配额进度条
+支持重新搜索、生成入围、导出 XLSX
+候选结果表
+
+展示字段：
+标题
+频道
+国家
+粉丝数
+播放量
+互动率
+播粉比
+Pre Score
+状态
+支持点击表头升序/降序排序
+支持筛选：
+最小粉丝数
+最大粉丝数
+最低 Pre Score
+机会层级
+状态
+详情面板
+
+显示频道头像
+显示基础指标、表现指标、状态信息
+显示频道国家，缺失时为 无
+指标旁支持问号 tooltip，展示：
+公式
+指标意义
+导出
+
+当前只保留 XLSX
+后端生成导出文件并提供下载
+数据流程
+
+当前稳定链路如下：
+
+关键词输入
+-> 创建 job
+-> YouTube search.list 搜候选
+-> videos.list 补视频指标
+-> channels.list 补频道指标
+-> 计算 pre_score
+-> 前端展示结果
+-> 用户手动点击生成 shortlist
+-> 导出 XLSX
+数据库中主要保存：
+
+jobs
+results
+exports
+quota_usage_logs
+评分规则
+
+评分规则已经在项目中固定实现，不能随意改动。
+
+派生指标：
+
+days_since_publish = max(1, ceil((now - published_at) / 86400))
+engagement_rate = (likes + comments * 2) / max(views, 1)
+comment_rate = comments / max(views, 1)
+view_sub_ratio = views / max(subscribers, 1)
+relative_velocity = views / days_since_publish / max(subscribers, 1)
+订阅量匹配分：
+
+3000 <= subscribers < 8000 => 0.7
+8000 <= subscribers <= 30000 => 1.0
+30000 < subscribers <= 50000 => 0.8
+50000 < subscribers <= 100000 => 0.5
+其他 => 0
+标准化分项：
+
+view_sub_score = clamp(view_sub_ratio / 0.4, 0, 1)
+engagement_score = clamp(engagement_rate / 0.05, 0, 1)
+comment_score = clamp(comment_rate / 0.005, 0, 1)
+relative_velocity_score = clamp(relative_velocity / 0.02, 0, 1)
+预评分：
+
+pre_score =
+30 * sub_fit_score
++ 30 * view_sub_score
++ 20 * engagement_score
++ 10 * comment_score
++ 10 * relative_velocity_score
+机会层级：
+
+85+ => A
+70-84.99 => B
+55-69.99 => C
+<55 => D
+入围规则
+
+当前 shortlist 逻辑：
+
+先硬过滤：
+
+subscribers 在设定范围内
+published_at 在 lookback_days 内
+views >= 3000
+pre_score >= minimum_pre_score
+然后：
+
+按 pre_score DESC
+再按搜索顺序辅助排序
+取前 shortlist_size 条
+标记为 shortlisted
+YouTube API 使用与额度
+
+当前后端已实现本地额度估算，不是 YouTube 官方实时回传，而是基于官方 quota cost 本地累计。
+
+已统计：
+
+search.list = 100
+videos.list = 1
+channels.list = 1
+前端左侧导航显示：
+
+今日已用额度
+总额度
+剩余额度
+使用百分比
+统计周期按 太平洋时间，因为 YouTube 官方 quota 日切按 Pacific Time 计算。
+
+前端结构
+
+当前前端分两种视图：
+
+首页
+标题
+搜索框
+搜索按钮
+若已有任务，可“返回工作台”
+工作台
+左侧导航
+顶部操作栏
+Hero 搜索区
+统计卡
+候选结果表
+右侧详情面板
+当前 UI 走的是深色、高级、分析工具风格，偏产品化而不是传统后台表单页。
+
+技术架构
+
+前端：
+
+React
+TypeScript
+Vite
+后端：
+
+Node.js
+TypeScript
+SQLite
+Zod
+当前主要服务层：
+
+youtubeService
+scoringService
+exportService
+quotaService
